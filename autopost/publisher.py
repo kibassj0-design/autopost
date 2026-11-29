@@ -240,7 +240,8 @@ class Publisher:
             if not path.exists():
                 raise RuntimeError("the video file is gone")
             ahead = json.loads(row["result"]) if row["result"] else {}
-            ahead = {k: v for k, v in ahead.items() if str(v).startswith("http")}
+            ahead = {k: v for k, v in ahead.items()
+                     if str(v).startswith(("http", "cloud:"))}  # done ahead, or by the cloud
             platforms = [p for p in json.loads(row["platforms"] or "[]")
                          if config.connected(p) and p not in ahead]
             self.cancel_flag.clear()
@@ -266,6 +267,79 @@ class Publisher:
                          (status, json.dumps(result, ensure_ascii=False), row["id"]))
         self._db.commit()
         self.current = None
+
+    def _cloud_ahead(self):
+        """With free cloud posting on, a scheduled Instagram Reel is sent to the user's
+        GitHub repository ahead of time and posted from there at its time, even with this
+        computer off. One video per pass."""
+        from . import caption, cloud
+        if not cloud.enabled(self.cfg) or not config.connected("instagram"):
+            return
+        rows = self._db.execute(
+            "SELECT * FROM schedule WHERE status='pending' AND at>? ORDER BY at LIMIT 20",
+            (time.time() + 25 * 60,)).fetchall()
+        for row in rows:
+            done = json.loads(row["result"]) if row["result"] else {}
+            if "instagram" not in json.loads(row["platforms"] or "[]") or "instagram" in done \
+                    or "instagram_cloud_error" in done or not Path(row["path"]).exists():
+                continue
+            self.current = Path(row["path"]).name
+            try:
+                ready = pipeline.prepare(Path(row["path"]), self.cfg)
+                if row["caption"] and row["caption"].strip():
+                    text = caption.fixed(row["caption"], ready)
+                else:
+                    text, _ = caption.generate(ready, self.cfg, row["note"] or "",
+                                               name=Path(row["path"]).name)
+                item = f"s{row['id']}"
+                cloud.enqueue(self.cfg, item, pipeline._instagram_file(ready, self.cfg),
+                              text["instagram"]["caption"], row["at"])
+                done["instagram"] = "cloud:" + item
+                log.info("Instagram post sent to the cloud for %s",
+                         time.strftime("%Y-%m-%d %H:%M", time.localtime(row["at"])))
+            except Exception as e:
+                log.warning("Cloud upload failed (posted from here instead): %s", e)
+                done["instagram_cloud_error"] = str(e)[:200]
+            finally:
+                self.current = None
+            self._db.execute("UPDATE schedule SET result=? WHERE id=?",
+                             (json.dumps(done, ensure_ascii=False), row["id"]))
+            self._db.commit()
+            return
+
+    def _cloud_sync(self):
+        """Bring the cloud's results into the schedule; a failed one is posted from here."""
+        from . import cloud
+        if not cloud.enabled(self.cfg):
+            return
+        rows = [r for r in self._db.execute("SELECT * FROM schedule WHERE result LIKE "
+                                            "'%cloud:s%'").fetchall()]
+        if not rows:
+            return
+        results = cloud.sync(self.cfg)
+        for row in rows:
+            done = json.loads(row["result"])
+            item = str(done.get("instagram", "")).removeprefix("cloud:")
+            got = results.get(item)
+            if not got:
+                continue
+            if got.get("ok"):
+                done["instagram"] = got.get("url") or "published"
+                vid = store.add_video(self._db, row["path"], row["title"] or "")
+                store.add_post(self._db, vid, "instagram", str(got.get("url", "")),
+                               got.get("url"))
+                self._db.execute("UPDATE posts SET published_at=? WHERE video_id=?",
+                                 (got.get("at") or row["at"], vid))
+            else:
+                done.pop("instagram", None)
+                done["instagram_cloud_error"] = got.get("error", "")[:200]
+                if row["status"] in ("done", "failed"):
+                    # the rest went out already: post Instagram from here now
+                    self._db.execute("UPDATE schedule SET status='pending', platforms=? "
+                                     "WHERE id=?", (json.dumps(["instagram"]), row["id"]))
+            self._db.execute("UPDATE schedule SET result=? WHERE id=?",
+                             (json.dumps(done, ensure_ascii=False), row["id"]))
+        self._db.commit()
 
     def _schedule_ahead(self):
         """A scheduled post more than 20 minutes away goes up to YouTube now, set to be
@@ -369,6 +443,14 @@ class Publisher:
 
         if accounts and not self.retries:
             self._schedule_ahead()
+            if not self.current:
+                self._cloud_ahead()
+        if accounts and time.time() - getattr(self, "_cloud_at", 0) > 600:
+            self._cloud_at = time.time()
+            try:
+                self._cloud_sync()
+            except Exception as e:
+                log.info("cloud sync: %s", e)
 
         # Scheduled posts go out at their time, whatever the gap between queue posts
         # and even while the queue is paused: the user picked that time.

@@ -206,6 +206,7 @@ def refresh_if_due(log=None):
     if r.status_code < 400 and r.json().get("access_token"):
         config.write_env({"IG_ACCESS_TOKEN": r.json()["access_token"]})
         config.save_tokens("instagram", {"refreshed_at": time.time()})
+        _cloud_keys()
         if log:
             log.info("Instagram token renewed")
     elif log:
@@ -419,3 +420,14 @@ def _read_stats(remote_id):
         elif item.get("values"):
             out[item["name"]] = int(item["values"][0].get("value", 0))
     return out
+
+
+def _cloud_keys():
+    """The free cloud poster holds a copy of the key: give it the new one."""
+    try:
+        from .. import cloud
+        cfg = config.load()
+        if cloud.enabled(cfg):
+            cloud.push_secrets(cfg)
+    except Exception as e:
+        log.info("Cloud key update skipped: %s", e)

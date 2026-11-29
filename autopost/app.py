@@ -25,7 +25,7 @@ log = logging.getLogger("autopost")
 PORT = 8765  # also the YouTube sign-in redirect, so the app can finish that login itself
 SECRET_KEYS = ["FB_APP_SECRET", "GEMINI_API_KEY", "MISTRAL_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY",
                "CEREBRAS_API_KEY", "ANTHROPIC_API_KEY", "YT_CLIENT_SECRET", "IG_ACCESS_TOKEN",
-               "TT_CLIENT_SECRET", "TG_BOT_TOKEN"]
+               "TT_CLIENT_SECRET", "TG_BOT_TOKEN", "GH_TOKEN"]
 PLAIN_KEYS = ["FB_APP_ID", "FB_CONFIG_ID", "YT_CLIENT_ID", "IG_USER_ID", "IG_GRAPH_HOST", "TT_CLIENT_KEY",
               "TT_REDIRECT_URI"]
 # Settings the page may change: name -> type (nested ones as "section.name").
@@ -64,6 +64,7 @@ KEY_SHAPES = [
     (r"^csk-", "CEREBRAS_API_KEY", "مفتاح Cerebras"),
     (r"^sk-ant-", "ANTHROPIC_API_KEY", "مفتاح Claude"),
     (r"^(EAA|IG)", "IG_ACCESS_TOKEN", "توكن انستغرام"),
+    (r"^(ghp_|github_pat_)", "GH_TOKEN", "توكن GitHub"),
 ]
 FIELD_NAMES = {"YT_CLIENT_SECRET": "Client secret يوتيوب", "YT_CLIENT_ID": "Client ID يوتيوب",
                "GEMINI_API_KEY": "Gemini", "GROQ_API_KEY": "Groq", "MISTRAL_API_KEY": "Mistral",
@@ -71,7 +72,7 @@ FIELD_NAMES = {"YT_CLIENT_SECRET": "Client secret يوتيوب", "YT_CLIENT_ID":
                "ANTHROPIC_API_KEY": "Claude", "FB_APP_SECRET": "App secret فيسبوك",
                "TT_CLIENT_SECRET": "Client secret تيك توك", "TT_CLIENT_KEY": "Client key تيك توك",
                "IG_ACCESS_TOKEN": "توكن انستغرام", "FB_APP_ID": "App ID فيسبوك",
-               "TG_BOT_TOKEN": "توكن بوت تيليجرام"}
+               "TG_BOT_TOKEN": "توكن بوت تيليجرام", "GH_TOKEN": "توكن GitHub"}
 
 
 def _wrong_field(field, value):
@@ -743,6 +744,7 @@ class App:
         if not token.strip():
             raise ValueError("الصق التوكن أولا.")
         name = instagram.connect(token, user_id.strip() or None)
+        instagram._cloud_keys()
         if "instagram" not in self.cfg["platforms"]:
             config.save_config(self.cfg, {"platforms": self.cfg["platforms"] + ["instagram"]})
         return name
@@ -830,6 +832,7 @@ def make_handler(app):
             else:
                 try:
                     name = instagram.fb_exchange(query["code"][0])
+                    instagram._cloud_keys()
                     if "instagram" not in app.cfg["platforms"]:
                         config.save_config(app.cfg, {"platforms": app.cfg["platforms"] + ["instagram"]})
                     message = f"تم ربط انستغرام عبر فيسبوك: @{name}. يمكنك إغلاق هذه الصفحة."
@@ -1145,6 +1148,19 @@ def make_handler(app):
             elif path == "/api/flow/install":
                 from . import flowmcp
                 return {"done": flowmcp.install(), **flowmcp.status()}
+            elif path == "/api/cloud/setup":
+                from . import cloud
+                token = str(body.get("token") or os.environ.get("GH_TOKEN") or "").strip()
+                if not token:
+                    raise ValueError("الصق توكن GitHub أولا.")
+                return {"repo": cloud.setup(app.cfg, token)}
+            elif path == "/api/cloud/status":
+                from . import cloud
+                return {"enabled": cloud.enabled(app.cfg),
+                        "repo": app.cfg.get("cloud", {}).get("repo", "")}
+            elif path == "/api/cloud/test":
+                from . import cloud
+                cloud.run_now(app.cfg)
             elif path == "/api/insights":
                 db = store.connect()
                 try:

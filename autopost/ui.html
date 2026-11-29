@@ -714,6 +714,21 @@
     </div>
 
     <div class="card">
+      <h2>نشر انستغرام والكمبيوتر مطفأ (مجاني)</h2>
+      <p class="muted small" style="margin-top:-4px">المنشورات المجدولة لانستغرام تُرسل مسبقا إلى مستودع خاص على حسابك في GitHub، وGitHub ينشرها في موعدها حتى لو كان كمبيوترك مطفأ. يوتيوب يُجدول عنده أصلا. تيك توك يبقى من الكمبيوتر.</p>
+      <ol class="steps">
+        <li>افتح <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=autopost-cloud" target="_blank" rel="noopener">هذا الرابط</a> (سجّل دخولك في GitHub). الصلاحيات <b>repo</b> و<b>workflow</b> مختارة مسبقا.</li>
+        <li>في <b>Expiration</b> اختر <b>No expiration</b>، ثم انزل واضغط <b>Generate token</b>.</li>
+        <li>انسخ التوكن (يبدأ بـ ghp_) والصقه هنا، واضغط «تفعيل». الأداة تنشئ مستودعا خاصا اسمه autopost-cloud وتجهز كل شيء وحدها.</li>
+      </ol>
+      <div class="row">
+        <div class="field grow"><label>توكن GitHub</label><input id="gh-token" data-key="GH_TOKEN" dir="ltr" type="password" autocomplete="off" placeholder="ghp_..."></div>
+        <div class="field small"><label>&nbsp;</label><button class="btn primary" id="cloud-setup">تفعيل</button></div>
+      </div>
+      <div class="row" style="align-items:center"><span class="muted small grow" id="cloud-out"></span><button class="btn sm" id="cloud-test" hidden>تشغيل تجربة الآن</button></div>
+    </div>
+
+    <div class="card">
       <h2>Google Flow داخل Claude</h2>
       <p class="muted small" style="margin-top:-4px">يضيف أداة Google Flow (صنع فيديوهات وصور برصيدك في Flow) إلى Claude Desktop وClaude Code على هذا الكمبيوتر. بعدها تطلب من Claude مثلا: «اصنع فيديو 9:16 لـ…».</p>
       <div class="row" style="align-items:center">
@@ -1841,6 +1856,23 @@ $("#nt-tg").addEventListener("click", async () => {
 });
 window.addEventListener("load", notifyInfo);  // after the QR code library has loaded
 
+async function cloudStatus() {
+  try {
+    const st = await api("/api/cloud/status", {});
+    $("#cloud-out").textContent = st.enabled ? "مفعّل ✓ المستودع: " + st.repo + " — منشورات انستغرام المجدولة تُرسل إليه قبل موعدها بـ 25 دقيقة على الأقل." : "غير مفعّل";
+    $("#cloud-test").hidden = !st.enabled;
+  } catch (e) {}
+}
+$("#cloud-setup").addEventListener("click", async () => {
+  const b = $("#cloud-setup"); b.disabled = true; $("#cloud-out").textContent = "يجهز المستودع…";
+  try { const r = await api("/api/cloud/setup", { token: $("#gh-token").value.trim() }); $("#gh-token").value = ""; toast("تفعّل النشر السحابي: " + r.repo, "ok"); }
+  catch (e) { toast(e.message, "bad"); }
+  b.disabled = false; cloudStatus();
+});
+$("#cloud-test").addEventListener("click", async () => {
+  try { await api("/api/cloud/test", {}); toast("بدأ GitHub تشغيلا تجريبيا: يفحص المنشورات المستحقة وينشرها.", "ok"); } catch (e) { toast(e.message, "bad"); }
+});
+cloudStatus();
 async function flowStatus() {
   try {
     const st = await api("/api/flow/status", {});
