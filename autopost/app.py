@@ -128,6 +128,7 @@ class App:
                        "checked": None, "error": "", "busy": False}
         threading.Thread(target=self._update_loop, daemon=True).start()
         threading.Thread(target=self._backup_loop, daemon=True).start()
+        threading.Thread(target=self._awake_loop, daemon=True).start()
         threading.Thread(target=self._predict_loop, daemon=True).start()
         threading.Thread(target=self._tools_loop, daemon=True).start()
         threading.Thread(target=self._fetch_assets, daemon=True).start()
@@ -201,6 +202,30 @@ class App:
                 except Exception as e:
                     log.info("yt-dlp update skipped: %s", e)
             time.sleep(6 * 3600)
+
+    def _awake_loop(self):
+        """Keep Windows from going to sleep while a post is due within 12 hours (Instagram
+        and TikTok can only be posted by this tool at their time). The screen may still
+        turn off; shutting the computer down is not prevented."""
+        if os.name != "nt":
+            return
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        awake = False
+        while True:
+            try:
+                soon = any(r["status"] == "pending" and r["at"] - time.time() < 12 * 3600
+                           for r in self.schedule_list()) or bool(self.publisher.queued()) \
+                    or any(j["status"] in ("queued", "running") for j in self.jobs)
+                if soon != awake:
+                    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if soon else 0)
+                    ctypes.windll.kernel32.SetThreadExecutionState(flags)
+                    awake = soon
+                    log.info("Sleep %s: %s", "blocked" if soon else "allowed",
+                             "posts or work are waiting" if soon else "nothing due soon")
+            except Exception as e:
+                log.info("keep-awake: %s", e)
+            time.sleep(300)
 
     def _backup_loop(self):
         last_clean = 0
