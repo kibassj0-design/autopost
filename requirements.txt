@@ -7,3 +7,5 @@ opencv-python-headless<5
 numpy
 static-ffmpeg
 pynacl
+pystray; sys_platform == "win32"
+pillow

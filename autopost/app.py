@@ -393,7 +393,11 @@ class App:
         except Exception as e:
             self.update.update(busy=False, error=str(e)[:200])
             raise RuntimeError(f"تعذّر التحديث: {e}")
-        threading.Timer(1.5, lambda: os._exit(updater.RESTART_CODE)).start()
+        def restart():
+            from . import tray
+            tray.stop()  # no dead icon left next to the clock
+            os._exit(updater.RESTART_CODE)
+        threading.Timer(1.5, restart).start()
 
     def update_when_free(self, limit=15 * 60):
         """Update as soon as the post being published is done (at most `limit` seconds
@@ -1225,9 +1229,20 @@ def run(cfg, open_window=True, port=PORT):
         return
     server.daemon_threads = True
     url = f"http://localhost:{port}/"
-    log.info("autopost is running at %s  (keep this window open; Ctrl+C to stop)", url)
-    if open_window:
+    # Started with Windows, or again after an update: no window, only the icon.
+    if open_window and not os.environ.get("AUTOPOST_QUIET"):
         _open_window(url)
+    from . import tray
+    if tray.available():
+        log.info("autopost is running at %s  (icon next to the clock)", url)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def quit_():
+            server.shutdown()
+            os._exit(0)
+        tray.run(cfg, lambda: _open_window(url), lambda: not app.idle(), quit_)
+        os._exit(0)
+    log.info("autopost is running at %s  (keep this window open; Ctrl+C to stop)", url)
     try:
         server.serve_forever()
     finally:

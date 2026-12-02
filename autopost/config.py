@@ -65,6 +65,10 @@ DEFAULTS = {
         "peak_gap_minutes": 45,   # ...but never closer than this to the previous post
         "peaks_only": False,      # hold queued clips until a busy hour
     },
+    "tray": {  # Windows: icon next to the clock, start with Windows (hidden)
+        "autostart": True,
+        "told": False,
+    },
     "feed": {  # ready-made videos (with caption and time) pushed to a GitHub repo by Claude
         "enabled": True,
         "repo": "kibassj0-design/relss",

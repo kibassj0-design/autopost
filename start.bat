@@ -16,6 +16,12 @@ if errorlevel 1 goto setup
 goto run
 
 :setup
+rem Installing must be seen (and its errors read): leave the hidden mode for it.
+if defined AUTOPOST_HIDDEN (
+  set "AUTOPOST_HIDDEN="
+  start "autopost" "%~f0" %*
+  exit /b 0
+)
 echo ============================================================
 echo  Installing autopost. This runs once and takes a few minutes.
 echo  Do not close this window.
@@ -83,12 +89,33 @@ goto run
 :run
 if not exist .env copy .env.example .env >nul
 if not exist config.json copy config.example.json config.json >nul
+rem The app (no arguments) runs in the background with an icon next to the clock;
+rem this black window closes. AUTOPOST_SHOW=1 keeps it (to read errors).
+if "%~1"=="" if not defined AUTOPOST_HIDDEN if not defined AUTOPOST_SHOW if exist autopost.vbs (
+  if defined AUTOPOST_QUIET ( wscript //nologo "%~dp0autopost.vbs" /quiet ) else ( wscript //nologo "%~dp0autopost.vbs" )
+  exit /b 0
+)
 "%VPY%" -m autopost %*
 rem Exit code 3: the tool installed an update. A new launcher is swapped in and
 rem started inside one block, because this file must not change while it runs.
 if errorlevel 3 if not errorlevel 4 (
-  if exist start.bat.new ( move /y start.bat.new start.bat >nul & start "" "%~f0" %* & exit /b 0 )
+  set "AUTOPOST_QUIET=1"
+  if exist start.bat.new (
+    move /y start.bat.new start.bat >nul
+    if defined AUTOPOST_HIDDEN ( wscript //nologo "%~dp0autopost.vbs" /quiet ) else ( start "" "%~f0" %* )
+    exit /b 0
+  )
   goto begin
+)
+rem Hidden and it stopped with an error: show it in a window, so it can be read.
+if defined AUTOPOST_HIDDEN (
+  if errorlevel 1 (
+    set "AUTOPOST_HIDDEN="
+    set "AUTOPOST_QUIET="
+    set "AUTOPOST_SHOW=1"
+    start "autopost" "%~f0" %*
+  )
+  exit /b 0
 )
 echo.
 pause
