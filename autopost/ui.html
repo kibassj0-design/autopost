@@ -714,7 +714,7 @@
     </div>
 
     <div class="card">
-      <h2>نشر انستغرام والكمبيوتر مطفأ (مجاني)</h2>
+      <h2>النشر والكمبيوتر مطفأ (مجاني، عبر GitHub)</h2>
       <p class="muted small" style="margin-top:-4px">المنشورات المجدولة لانستغرام تُرسل مسبقا إلى مستودع خاص على حسابك في GitHub، وGitHub ينشرها في موعدها حتى لو كان كمبيوترك مطفأ. يوتيوب يُجدول عنده أصلا. تيك توك يبقى من الكمبيوتر.</p>
       <ol class="steps">
         <li>افتح <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=autopost-cloud" target="_blank" rel="noopener">هذا الرابط</a> (سجّل دخولك في GitHub). الصلاحيات <b>repo</b> و<b>workflow</b> مختارة مسبقا.</li>
@@ -726,6 +726,20 @@
         <div class="field small"><label>&nbsp;</label><button class="btn primary" id="cloud-setup">تفعيل</button></div>
       </div>
       <div class="row" style="align-items:center"><span class="muted small grow" id="cloud-out"></span><button class="btn sm" id="cloud-test" hidden>تشغيل تجربة الآن</button></div>
+    </div>
+
+    <div class="card" id="mobile-card" hidden>
+      <h2>تطبيق الموبايل</h2>
+      <p class="muted small" style="margin-top:-4px">انشر من موبايلك والكمبيوتر مطفأ. المقاطع اللي بطابور الأداة تنرسل وحدها للموبايل (8 بالمرة)، ومن الموبايل تنشرها على انستغرام ويوتيوب بضغطة، أو تجدولها، أو تعدل الكابشن، أو ترفع فيديو جديد. تيك توك يبقى من الكمبيوتر: لما تشتغل الأداة ترسل له المقاطع اللي انتشرت من الموبايل.</p>
+      <ol class="steps">
+        <li>اضغط «أظهر رمز الموبايل» وامسحه بكاميرا الموبايل.</li>
+        <li>بالمتصفح اختر <b>إضافة إلى الشاشة الرئيسية</b>، فيصير تطبيقا.</li>
+      </ol>
+      <div class="row" style="align-items:center">
+        <button class="btn primary" id="mobile-show">أظهر رمز الموبايل</button>
+        <span class="muted small grow">⚠️ الرمز يحمل مفتاحك: لا تصوّره ولا ترسله لأحد.</span>
+      </div>
+      <div id="mobile-qr" style="background:#fff;padding:10px;border-radius:10px;width:max-content;margin-top:10px" hidden></div>
     </div>
 
     <div class="card">
@@ -1859,8 +1873,9 @@ window.addEventListener("load", notifyInfo);  // after the QR code library has l
 async function cloudStatus() {
   try {
     const st = await api("/api/cloud/status", {});
-    $("#cloud-out").textContent = st.enabled ? "مفعّل ✓ المستودع: " + st.repo + " — منشورات انستغرام المجدولة تُرسل إليه قبل موعدها بـ 25 دقيقة على الأقل." : "غير مفعّل";
+    $("#cloud-out").textContent = st.enabled ? "مفعّل ✓ المستودع: " + st.repo + " — منشورات انستغرام المجدولة تُرسل إليه قبل موعدها بـ 25 دقيقة على الأقل، ومقاطع الطابور تنرسل لتطبيق الموبايل." : "غير مفعّل";
     $("#cloud-test").hidden = !st.enabled;
+    $("#mobile-card").hidden = !st.enabled;
   } catch (e) {}
 }
 $("#cloud-setup").addEventListener("click", async () => {
@@ -1871,6 +1886,17 @@ $("#cloud-setup").addEventListener("click", async () => {
 });
 $("#cloud-test").addEventListener("click", async () => {
   try { await api("/api/cloud/test", {}); toast("بدأ GitHub تشغيلا تجريبيا: يفحص المنشورات المستحقة وينشرها.", "ok"); } catch (e) { toast(e.message, "bad"); }
+});
+$("#mobile-show").addEventListener("click", async () => {
+  const box = $("#mobile-qr");
+  if (!box.hidden) { box.hidden = true; box.innerHTML = ""; $("#mobile-show").textContent = "أظهر رمز الموبايل"; return; }
+  try {
+    const r = await api("/api/cloud/mobile", {});
+    if (!window.QRCode) throw new Error("تعذّر تحميل مولّد الرمز، تأكد من الإنترنت.");
+    box.innerHTML = ""; new QRCode(box, { text: r.url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.L });
+    box.hidden = false; $("#mobile-show").textContent = "إخفاء الرمز";
+    setTimeout(() => { box.hidden = true; box.innerHTML = ""; $("#mobile-show").textContent = "أظهر رمز الموبايل"; }, 120000);
+  } catch (e) { toast(e.message, "bad"); }
 });
 cloudStatus();
 async function flowStatus() {

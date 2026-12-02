@@ -424,10 +424,5 @@ def _read_stats(remote_id):
 
 def _cloud_keys():
     """The free cloud poster holds a copy of the key: give it the new one."""
-    try:
-        from .. import cloud
-        cfg = config.load()
-        if cloud.enabled(cfg):
-            cloud.push_secrets(cfg)
-    except Exception as e:
-        log.info("Cloud key update skipped: %s", e)
+    from .. import cloud
+    cloud.refresh_secrets()

@@ -1,4 +1,5 @@
 """The publishing loop: posts what is queued in inbox/, spaced out, and tracks momentum."""
+import hashlib
 import json
 import logging
 import shutil
@@ -6,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, momentum, notify, pipeline, store, studio, timing
+from . import config, momentum, notify, pipeline, store, studio, timing, video
 from .platforms import instagram
 
 log = logging.getLogger("autopost")
@@ -167,7 +168,133 @@ class Publisher:
                 f"{names.get(p, p)}: {str(r).replace('FAILED: ', '')[:160]}"
                 for p, r in bad.items()))
 
+    # ---- the phone (cloud): clips waiting here are also sent to the user's GitHub, where
+    # the phone app can post them with this computer off.
+
+    MIRROR_MAX = 8  # clips kept in the cloud ahead of time
+
+    def _mirror(self):
+        try:
+            return json.loads((config.DATA / "cloud_mirror.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _save_mirror(self, state):
+        config.atomic_write(config.DATA / "cloud_mirror.json",
+                            json.dumps(state, ensure_ascii=False, indent=1))
+
+    def _cloud_mirror(self):
+        """Send one waiting clip per pass to the cloud (for the phone), and take back
+        those that left the queue here (deleted). One upload per pass."""
+        from . import caption, cloud
+        if not cloud.enabled(self.cfg) or not self.cfg.get("cloud", {}).get("mirror", True):
+            return
+        platforms = cloud.cloud_platforms(self.cfg["platforms"])
+        if not platforms:
+            return
+        state, queued = self._mirror(), self.queued()
+        names = {p.name for p in queued}
+        for name in [n for n in state if n not in names and n != self.current]:
+            if state[name].get("id"):
+                cloud.remove(self.cfg, state[name]["id"])  # deleted here: not on the phone
+            state.pop(name)
+            self._save_mirror(state)
+        for path in queued[:self.MIRROR_MAX]:
+            old = state.get(path.name)
+            if old and (old.get("id") or time.time() - old.get("sent", 0) < 3600):
+                continue  # sent already (a failed send is tried again after an hour)
+            if path.name == self.current or \
+                    time.time() - path.stat().st_mtime < 120:
+                continue
+            note_file = path.with_suffix(".txt")
+            note = note_file.read_text(encoding="utf-8").strip() if note_file.exists() else ""
+            self.current = path.name
+            try:
+                ready = pipeline.prepare(path, self.cfg)
+                text, _ = caption.generate(ready, self.cfg, note, name=path.name)
+                file = pipeline._instagram_file(ready, self.cfg)
+                yt = pipeline._youtube_text(file, text["youtube"])
+                meta = video.probe(file)
+                yt = {**yt, "privacy": self.cfg.get("youtube_privacy", "public"),
+                      "vertical": meta["height"] > meta["width"]}
+                thumb = config.DATA / "edited" / f"{path.stem}-phone.jpg"
+                try:
+                    video._run(["ffmpeg", "-y", "-v", "error", "-ss", "0.6", "-i", str(file),
+                                "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5",
+                                str(thumb)], timeout=60)
+                except Exception:
+                    thumb = None
+                item = "q" + hashlib.sha1(path.name.encode()).hexdigest()[:10]
+                cloud.enqueue(self.cfg, item, file, text["instagram"]["caption"], None,
+                              platforms, yt, yt.get("title") or path.stem, thumb, "queue")
+                state[path.name] = {"id": item, "sent": time.time()}
+                self._save_mirror(state)
+                log.info("Sent to the phone app: %s", path.name)
+            except Exception as e:
+                log.warning("Could not send %s to the phone app: %s", path.name, e)
+                state[path.name] = {"id": "", "error": str(e)[:200], "sent": time.time()}
+                self._save_mirror(state)
+            finally:
+                self.current = None
+            return
+
+    def _claim(self, path):
+        """Before this computer posts a clip that is also on the phone: take it out of the
+        cloud. False when the phone has posted it, or asked for it, already."""
+        from . import cloud
+        entry = self._mirror().get(path.name)
+        if not entry or not entry.get("id") or not cloud.enabled(self.cfg):
+            return True
+        try:
+            done = cloud.sync(self.cfg)
+            if entry["id"] in done:
+                self._cloud_sync()
+                return False
+            item = next((q for q in cloud.queue(self.cfg) if q["id"] == entry["id"]), None)
+            if item and item.get("at"):
+                return False  # the phone asked for it: the cloud is posting it
+            cloud.remove(self.cfg, entry["id"])
+        except Exception as e:
+            log.info("cloud: %s (posting from here)", e)
+        state = self._mirror()
+        state.pop(path.name, None)
+        self._save_mirror(state)
+        return True
+
+    def _phone_posted(self, name, entry, got):
+        """A clip of the queue here was posted from the phone: record it, file it under
+        done/, and send it to TikTok from here (the cloud does not post to TikTok)."""
+        path = self.inbox / name
+        kept = None
+        if path.exists():
+            kept = Path(shutil.move(path, self.done / f"{int(time.time())}-{name}"))
+            for extra in (".txt", ".alt.mp4"):
+                if path.with_suffix(extra).exists():
+                    shutil.move(path.with_suffix(extra), kept.with_suffix(extra))
+            path.with_suffix(".jpg").unlink(missing_ok=True)
+        title = name
+        vid = store.add_video(self._db, str(kept or path), title)
+        results = {}
+        for platform, r in (got.get("results") or {}).items():
+            if platform in ("instagram", "youtube"):
+                store.add_post(self._db, vid, platform, r.get("id"), r.get("url"),
+                               r.get("error"))
+                results[platform] = r.get("url") or f"FAILED: {r.get('error', '')}"
+        self._db.execute("UPDATE posts SET published_at=? WHERE video_id=?",
+                         (got.get("at") or time.time(), vid))
+        self._db.commit()
+        if kept and "tiktok" in self.cfg["platforms"] and config.connected("tiktok"):
+            try:
+                _, more, _ = pipeline.publish(kept, self.cfg, platforms=["tiktok"], db=self._db)
+                results.update(more)
+            except Exception as e:
+                log.warning("TikTok after the phone post: %s", e)
+        self._tell(title, results)
+        self.last_post = time.time()
+
     def _publish(self, path):
+        if not self._claim(path):
+            return
         # An optional "<name>.txt" beside the video is the creator's note.
         note_file = path.with_suffix(".txt")
         note = note_file.read_text(encoding="utf-8").strip() if note_file.exists() else ""
@@ -308,25 +435,77 @@ class Publisher:
             return
 
     def _cloud_sync(self):
-        """Bring the cloud's results into the schedule; a failed one is posted from here."""
+        """Bring the cloud's results here: the schedule's (a failed one is posted from
+        here), the queue's clips posted from the phone, and the phone's own uploads."""
         from . import cloud
         if not cloud.enabled(self.cfg):
             return
+        results = cloud.sync(self.cfg)
+        state, seen, recorded = self._mirror(), self._seen_cloud(), []
+        if state:  # clips deleted on the phone are deleted here too
+            gone = {q["id"] for q in cloud.queue(self.cfg) if q.get("deleted")}
+            for name, entry in list(state.items()):
+                if entry.get("id") in gone and name != self.current:
+                    log.info("Deleted from the phone app: %s", name)
+                    self.delete(name)
+                    cloud.remove(self.cfg, entry["id"])
+                    state.pop(name)
+                    self._save_mirror(state)
+        for name, entry in list(state.items()):
+            got = results.get(entry.get("id"))
+            if got and entry["id"] not in seen:
+                self._phone_posted(name, entry, got)
+                seen.append(entry["id"])
+                recorded.append(entry["id"])
+                state.pop(name)
+                self._save_mirror(state)
+        for item, got in results.items():
+            if item.startswith("m") and item not in seen:  # uploaded from the phone
+                vid = store.add_video(self._db, f"cloud:{item}", got.get("title") or item)
+                for platform, r in (got.get("results") or {}).items():
+                    store.add_post(self._db, vid, platform, r.get("id"), r.get("url"),
+                                   r.get("error"))
+                self._db.execute("UPDATE posts SET published_at=? WHERE video_id=?",
+                                 (got.get("at") or time.time(), vid))
+                self._db.commit()
+                seen.append(item)
+                recorded.append(item)
+        if recorded:
+            self._save_seen(seen)
+            try:
+                cloud.forget_done(self.cfg, recorded)
+            except Exception as e:
+                log.info("cloud tidy: %s", e)
         rows = [r for r in self._db.execute("SELECT * FROM schedule WHERE result LIKE "
                                             "'%cloud:s%'").fetchall()]
         if not rows:
             return
-        results = cloud.sync(self.cfg)
+        finished, waiting = [], None
         for row in rows:
             done = json.loads(row["result"])
             item = str(done.get("instagram", "")).removeprefix("cloud:")
             got = results.get(item)
             if not got:
+                if waiting is None:
+                    waiting = {q["id"] for q in cloud.queue(self.cfg)}
+                if item not in waiting and row["status"] == "pending":
+                    # deleted in the phone app: not posted to Instagram at all
+                    log.info("Instagram post of schedule %s deleted from the phone", row["id"])
+                    done.pop("instagram", None)
+                    platforms = [p for p in json.loads(row["platforms"] or "[]")
+                                 if p != "instagram"]
+                    self._db.execute("UPDATE schedule SET result=?, platforms=?, status=? "
+                                     "WHERE id=?", (json.dumps(done, ensure_ascii=False),
+                                                    json.dumps(platforms),
+                                                    "pending" if platforms else "cancelled",
+                                                    row["id"]))
                 continue
+            finished.append(item)
             if got.get("ok"):
                 done["instagram"] = got.get("url") or "published"
                 vid = store.add_video(self._db, row["path"], row["title"] or "")
-                store.add_post(self._db, vid, "instagram", str(got.get("url", "")),
+                ig = (got.get("results") or {}).get("instagram") or {}
+                store.add_post(self._db, vid, "instagram", ig.get("id") or str(got.get("url", "")),
                                got.get("url"))
                 self._db.execute("UPDATE posts SET published_at=? WHERE video_id=?",
                                  (got.get("at") or row["at"], vid))
@@ -340,6 +519,19 @@ class Publisher:
             self._db.execute("UPDATE schedule SET result=? WHERE id=?",
                              (json.dumps(done, ensure_ascii=False), row["id"]))
         self._db.commit()
+        try:
+            cloud.forget_done(self.cfg, finished)
+        except Exception as e:
+            log.info("cloud tidy: %s", e)
+
+    def _seen_cloud(self):
+        try:
+            return json.loads((config.DATA / "cloud_seen.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def _save_seen(self, seen):
+        config.atomic_write(config.DATA / "cloud_seen.json", json.dumps(seen[-500:]))
 
     def _schedule_ahead(self):
         """A scheduled post more than 20 minutes away goes up to YouTube now, set to be
@@ -445,9 +637,19 @@ class Publisher:
             self._schedule_ahead()
             if not self.current:
                 self._cloud_ahead()
-        if accounts and time.time() - getattr(self, "_cloud_at", 0) > 600:
+            if not self.current:
+                try:
+                    self._cloud_mirror()
+                except Exception as e:
+                    log.info("phone app: %s", e)
+        # Every 2 minutes with clips on the phone (it may post one any moment), else 10.
+        every = 120 if self._mirror() else 600
+        if accounts and time.time() - getattr(self, "_cloud_at", 0) > every:
             self._cloud_at = time.time()
             try:
+                from . import cloud
+                if cloud.enabled(cfg) and cloud.upgrade(cfg):
+                    pass  # new poster/keys after an update of the tool
                 self._cloud_sync()
             except Exception as e:
                 log.info("cloud sync: %s", e)

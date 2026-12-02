@@ -1162,6 +1162,12 @@ def make_handler(app):
                 from . import cloud
                 return {"enabled": cloud.enabled(app.cfg),
                         "repo": app.cfg.get("cloud", {}).get("repo", "")}
+            elif path == "/api/cloud/mobile":
+                from . import cloud
+                if not cloud.enabled(app.cfg):
+                    raise ValueError("فعّل النشر السحابي أولا (توكن GitHub).")
+                cloud.upgrade(app.cfg)
+                return {"url": cloud.mobile_link(app.cfg)}
             elif path == "/api/cloud/test":
                 from . import cloud
                 cloud.run_now(app.cfg)

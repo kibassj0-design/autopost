@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="referrer" content="no-referrer">
+<title>autopost</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap">
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1e242c; --line: #2a323c;
+    --text: #e8eaed; --muted: #97a1ad; --accent: #7c4dff; --accent2: #9e7bff;
+    --ok: #3ecf8e; --bad: #ff6b6b; --warn: #ffb547;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.6 "Tajawal", "Segoe UI", Tahoma, sans-serif; min-height: 100vh;
+         padding: env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(15,18,22,.92); backdrop-filter: blur(10px);
+           display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  header img { width: 30px; height: 30px; border-radius: 8px; }
+  header h1 { font-size: 19px; margin: 0; font-weight: 800; flex: 1; }
+  #run { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: var(--warn); animation: pulse 1s infinite alternate; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  @keyframes pulse { to { opacity: .35; } }
+  main { padding: 14px 16px; max-width: 640px; margin: 0 auto; }
+  nav { position: fixed; bottom: 0; inset-inline: 0; z-index: 5; display: flex; background: var(--panel);
+        border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px;
+               padding: 9px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+  nav button svg { width: 22px; height: 22px; }
+  nav button.on { color: var(--accent2); }
+  nav .badge { background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; padding: 0 6px; margin-inline-start: 4px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+  .item { display: flex; gap: 12px; }
+  .thumb { width: 78px; height: 120px; flex: none; border-radius: 10px; background: var(--panel2) center/cover no-repeat;
+           display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+  .body { flex: 1; min-width: 0; }
+  .title { font-weight: 700; margin: 0 0 4px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+           -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .chip { font-size: 12px; padding: 1px 8px; border-radius: 20px; background: var(--panel2); border: 1px solid var(--line); }
+  .chip.ok { color: var(--ok); border-color: rgba(62,207,142,.35); }
+  .chip.bad { color: var(--bad); border-color: rgba(255,107,107,.35); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+         padding: 9px 14px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--bad); }
+  .btn.wide { width: 100%; padding: 13px; font-size: 16px; }
+  .btn:disabled { opacity: .5; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  textarea, input[type=text], input[type=password], input[type=datetime-local] {
+    width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px; font: inherit; font-size: 15px; }
+  textarea { min-height: 110px; resize: vertical; }
+  .checks { display: flex; gap: 16px; }
+  .checks label { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; margin: 0; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 10px; }
+  .empty svg { width: 44px; height: 44px; opacity: .5; }
+  a { color: var(--accent2); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .err { color: var(--bad); font-size: 13px; word-break: break-word; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #toast { position: fixed; bottom: calc(84px + env(safe-area-inset-bottom)); inset-inline: 16px; z-index: 9;
+           background: #222a33; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+           font-size: 14px; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  #toast.ok { border-color: var(--ok); } #toast.bad { border-color: var(--bad); }
+  .sheet { position: fixed; inset: 0; z-index: 8; background: rgba(0,0,0,.55); display: none; align-items: flex-end; }
+  .sheet.open { display: flex; }
+  .sheet > div { background: var(--panel); width: 100%; max-width: 640px; margin: 0 auto; border-radius: 18px 18px 0 0;
+                 padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 90vh; overflow: auto; }
+  .sheet h2 { margin: 0 0 6px; font-size: 18px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .login { max-width: 460px; margin: 40px auto; text-align: center; }
+  .login img { width: 72px; height: 72px; border-radius: 18px; }
+  .login ol { text-align: right; color: var(--muted); padding-inline-start: 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="icon-192.png" alt="">
+  <h1>autopost</h1>
+  <span id="run" hidden><span class="dot" id="run-dot"></span><span id="run-text"></span></span>
+</header>
+
+<main id="login" class="login" hidden>
+  <img src="icon-192.png" alt="">
+  <h2>اربط الموبايل بالأداة</h2>
+  <ol>
+    <li>على الكمبيوتر افتح autopost ← <b>الإعدادات</b> ← <b>تطبيق الموبايل</b>.</li>
+    <li>امسح الرمز بكاميرا الموبايل. يفتح هذا التطبيق مربوطا.</li>
+    <li>من قائمة المتصفح اختر <b>إضافة إلى الشاشة الرئيسية</b>، فيصير تطبيقا عندك.</li>
+  </ol>
+  <p class="muted">الرمز يحمل مفتاحك ويبقى على هذا الموبايل فقط، لا يُرسل لأي موقع غير GitHub.</p>
+</main>
+
+<main id="app" hidden>
+  <section id="tab-wait"></section>
+  <section id="tab-sched" hidden></section>
+  <section id="tab-done" hidden></section>
+  <section id="tab-up" hidden>
+    <div class="card">
+      <h2 style="margin:0 0 4px;font-size:18px">رفع فيديو من الموبايل</h2>
+      <p class="muted" style="margin:0">يُرفع إلى مستودعك الخاص، وGitHub ينشره. حتى 95 ميغابايت.</p>
+      <label>الفيديو</label>
+      <input type="file" id="up-file" accept="video/*">
+      <label>الكابشن (السطر الأول يصير عنوان يوتيوب)</label>
+      <textarea id="up-caption" placeholder="اكتب الكابشن والهاشتاكات…"></textarea>
+      <label>انشره على</label>
+      <div class="checks">
+        <label><input type="checkbox" id="up-ig" checked> انستغرام</label>
+        <label><input type="checkbox" id="up-yt" checked> يوتيوب</label>
+      </div>
+      <label>متى؟</label>
+      <div class="checks" style="flex-wrap:wrap">
+        <label><input type="radio" name="up-when" value="now" checked> الآن</label>
+        <label><input type="radio" name="up-when" value="at"> بموعد</label>
+        <label><input type="radio" name="up-when" value="wait"> خلّيه بانتظاري</label>
+      </div>
+      <input type="datetime-local" id="up-at" style="margin-top:8px" hidden>
+      <div class="bar" id="up-bar" hidden><i></i></div>
+      <button class="btn primary wide" id="up-go" style="margin-top:14px">رفع</button>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 4px;font-size:16px">الربط</h2>
+      <p class="muted" style="margin:0 0 8px" id="who"></p>
+      <button class="btn danger" id="logout">فك ربط هذا الموبايل</button>
+    </div>
+  </section>
+</main>
+
+<nav id="nav" hidden>
+  <button data-tab="wait" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span>بانتظارك<span class="badge" id="n-wait" hidden></span></span></button>
+  <button data-tab="sched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>مجدول<span class="badge" id="n-sched" hidden></span></span></button>
+  <button data-tab="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l5 5 9-10"/></svg><span>انتشر</span></button>
+  <button data-tab="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><span>رفع</span></button>
+</nav>
+
+<div class="sheet" id="sheet"><div>
+  <h2 id="sh-title"></h2>
+  <div id="sh-body"></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const API = "https://api.github.com";
+const NAMES = { instagram: "انستغرام", youtube: "يوتيوب", tiktok: "تيك توك" };
+let auth = null, queue = [], done = {}, thumbs = {}, busy = false;
+
+// ---------------- the key: from the QR code (after '#', never sent to any server)
+function b64urlDecode(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+}
+function readAuth() {
+  const m = location.hash.match(/k=([A-Za-z0-9_-]+)/);
+  if (m) {
+    try {
+      const k = JSON.parse(b64urlDecode(m[1]));
+      if (k.t && k.r) { try { localStorage.setItem("autopost", JSON.stringify(k)); } catch (e) {} auth = k; }
+    } catch (e) {}
+    history.replaceState(null, "", location.pathname);  // the key leaves the address bar
+  }
+  if (!auth) { try { auth = JSON.parse(localStorage.getItem("autopost") || "null"); } catch (e) { auth = null; } }
+}
+
+// ---------------- GitHub
+async function gh(path, opts = {}) {
+  const r = await fetch(API + path, { cache: "no-store", ...opts, headers: {
+    Authorization: "Bearer " + auth.t, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
+  if (r.status === 401) throw new Error("المفتاح لم يعد صالحا. امسح الرمز من الأداة من جديد.");
+  return r;
+}
+function utf8ToB64(text) {
+  const bytes = new TextEncoder().encode(text); let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function b64ToUtf8(b64) {
+  return new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+}
+async function getJson(name, fallback) {
+  const r = await gh(`/repos/${auth.r}/contents/${name}?ref=main&t=${Date.now()}`);
+  if (r.status === 404) return { data: fallback, sha: null };
+  if (!r.ok) throw new Error("GitHub: " + r.status);
+  const d = await r.json();
+  return { data: JSON.parse(b64ToUtf8(d.content) || "null") ?? fallback, sha: d.sha };
+}
+async function putFile(name, b64, message, sha) {
+  const body = { message, content: b64, branch: "main" };
+  if (sha) body.sha = sha;
+  return gh(`/repos/${auth.r}/contents/${name}`, { method: "PUT", body: JSON.stringify(body) });
+}
+// Change queue.json safely: the computer may save it at the same moment.
+async function editQueue(change, message) {
+  for (let i = 0; i < 5; i++) {
+    const { data, sha } = await getJson("queue.json", []);
+    const next = change(data);
+    const r = await putFile("queue.json", utf8ToB64(JSON.stringify(next, null, 1)), message, sha);
+    if (r.ok) { queue = next; return next; }
+    if (r.status !== 409 && r.status !== 422) throw new Error("GitHub: " + r.status + " " + (await r.text()).slice(0, 120));
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  throw new Error("تعذّر الحفظ، جرّب مرة ثانية.");
+}
+
+// ---------------- screens
+function toast(msg, kind = "") {
+  const t = $("#toast"); t.textContent = msg; t.className = kind; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = "none"), 4500);
+}
+function when(at) {
+  const d = new Date(at * 1000);
+  return d.toLocaleString("ar-IQ", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+}
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function chips(platforms) { return (platforms || []).map((p) => `<span class="chip">${NAMES[p] || p}</span>`).join(""); }
+
+function itemCard(q, kind) {
+  const thumb = thumbs[q.id] ? `style="background-image:url(${thumbs[q.id]})"` : "";
+  const posting = q.at && q.at <= Date.now() / 1000 + 60;
+  let line = kind === "wait" ? (q.from === "phone" ? "من الموبايل" : "من الكمبيوتر")
+    : posting ? "ينشر الآن…" : "ينشر " + when(q.at);
+  return `<div class="card" data-id="${esc(q.id)}"><div class="item">
+    <div class="thumb" ${thumb}>${thumb ? "" : "فيديو"}</div>
+    <div class="body">
+      <p class="title">${esc(q.title || (q.caption || "").split("\n")[0] || "بدون عنوان")}</p>
+      <div class="meta">${esc(line)}</div>
+      <div class="chips">${chips(q.platforms)}</div>
+      <div class="actions">
+        ${posting ? "" : `<button class="btn primary" data-act="now">انشر الآن</button>`}
+        <button class="btn" data-act="time">${kind === "wait" ? "جدولة" : "غيّر الموعد"}</button>
+        <button class="btn" data-act="edit">الكابشن</button>
+        <button class="btn danger" data-act="del">حذف</button>
+      </div>
+    </div></div></div>`;
+}
+function empty(text) {
+  return `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><p>${text}</p></div>`;
+}
+function render() {
+  const live = queue.filter((q) => !q.deleted && !done[q.id]);
+  const wait = live.filter((q) => !q.at);
+  const sched = live.filter((q) => q.at).sort((a, b) => a.at - b.at);
+  $("#tab-wait").innerHTML = wait.length ? wait.map((q) => itemCard(q, "wait")).join("")
+    : empty("ما في فيديوهات بانتظارك. المقاطع اللي بطابور الأداة على الكمبيوتر توصل هنا وحدها، أو ارفع من «رفع».");
+  $("#tab-sched").innerHTML = sched.length ? sched.map((q) => itemCard(q, "sched")).join("")
+    : empty("ما في شي مجدول.");
+  const posted = Object.entries(done).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40);
+  $("#tab-done").innerHTML = posted.length ? posted.map(([id, d]) => {
+    const res = d.results && Object.keys(d.results).length ? d.results
+      : { instagram: d.ok ? { url: d.url } : { error: d.error } };
+    const parts = Object.entries(res).filter(([p]) => p !== "_").map(([p, r]) => r.url
+      ? `<a class="chip ok" href="${esc(r.url)}" target="_blank" rel="noopener">${NAMES[p] || p} ✓</a>`
+      : `<span class="chip bad">${NAMES[p] || p} ✗</span>`).join("");
+    const err = d.error ? `<div class="err">${esc(d.error.slice(0, 220))}</div>` : "";
+    return `<div class="card"><p class="title">${esc(d.title || id)}</p><div class="meta">${d.at ? when(d.at) : ""}</div>
+      <div class="chips">${parts}</div>${err}</div>`;
+  }).join("") : empty("لسه ما انتشر شي من السحابة.");
+  for (const [id, n] of [["#n-wait", wait.length], ["#n-sched", sched.length]]) {
+    $(id).textContent = n; $(id).hidden = !n;
+  }
+}
+
+async function loadThumbs() {
+  for (const q of queue) {
+    if (!q.thumb || thumbs[q.id] || q.deleted || done[q.id]) continue;
+    try {
+      const r = await gh(`/repos/${auth.r}/contents/${q.thumb}?ref=main`);
+      if (r.ok) { thumbs[q.id] = "data:image/jpeg;base64," + (await r.json()).content.replace(/\s/g, ""); render(); }
+    } catch (e) {}
+  }
+}
+async function refresh() {
+  if (busy) return;
+  try {
+    const [q, d] = await Promise.all([getJson("queue.json", []), getJson("done.json", {})]);
+    queue = q.data; done = d.data; render(); loadThumbs(); runStatus();
+  } catch (e) { toast(e.message, "bad"); }
+}
+async function runStatus() {
+  try {
+    const r = await gh(`/repos/${auth.r}/actions/runs?per_page=1`);
+    const run = (await r.json()).workflow_runs?.[0];
+    if (!run) return;
+    $("#run").hidden = false;
+    const going = run.status !== "completed";
+    $("#run-dot").className = "dot " + (going ? "on" : run.conclusion === "success" ? "ok" : "bad");
+    $("#run-text").textContent = going ? "GitHub ينشر…" : run.conclusion === "success" ? "GitHub جاهز" : "آخر تشغيل فشل";
+    clearTimeout(runStatus.timer);
+    if (going) runStatus.timer = setTimeout(refresh, 15000);
+  } catch (e) {}
+}
+
+// ---------------- actions
+function sheet(title, html, onOpen) {
+  $("#sh-title").textContent = title; $("#sh-body").innerHTML = html;
+  $("#sheet").classList.add("open"); onOpen && onOpen();
+}
+function closeSheet() { $("#sheet").classList.remove("open"); }
+$("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") closeSheet(); });
+function localInput(ts) {
+  const d = new Date(ts * 1000 - new Date().getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
+}
+
+async function act(id, what) {
+  const q = queue.find((x) => x.id === id);
+  if (!q) return;
+  if (what === "now") {
+    busy = true;
+    try {
+      await editQueue((list) => list.map((x) => x.id === id ? { ...x, at: Date.now() / 1000 } : x), "post now " + id);
+      toast("بدأ GitHub ينشره. يوصل خلال 1 إلى 5 دقايق.", "ok");
+    } catch (e) { toast(e.message, "bad"); }
+    busy = false; render(); setTimeout(runStatus, 4000);
+  } else if (what === "time") {
+    const start = q.at || Date.now() / 1000 + 3600;
+    sheet("موعد النشر", `<input type="datetime-local" id="sh-at" value="${localInput(start)}">
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="sh-ok">حفظ</button>
+      ${q.at ? `<button class="btn" id="sh-unset">رجّعه لانتظاري</button>` : ""}</div>`);
+    $("#sh-ok").onclick = async () => {
+      const at = new Date($("#sh-at").value).getTime() / 1000;
+      if (!at || at < Date.now() / 1000 - 60) return toast("اختر وقتا قادما.", "bad");
+      closeSheet(); busy = true;
+      try { await editQueue((l) => l.map((x) => x.id === id ? { ...x, at } : x), "time " + id); toast("انجدول: " + when(at), "ok"); }
+      catch (e) { toast(e.message, "bad"); }
+      busy = false; render();
+    };
+    if ($("#sh-unset")) $("#sh-unset").onclick = async () => {
+      closeSheet(); busy = true;
+      try { await editQueue((l) => l.map((x) => x.id === id ? { ...x, at: null } : x), "unschedule " + id); }
+      catch (e) { toast(e.message, "bad"); }
+      busy = false; render();
+    };
+  } else if (what === "edit") {
+    const yt = q.yt || {};
+    sheet("الكابشن", `<label>انستغرام</label><textarea id="sh-cap">${esc(q.caption || "")}</textarea>
+      ${q.platforms?.includes("youtube") ? `<label>عنوان يوتيوب</label><input type="text" id="sh-ytt" maxlength="100" value="${esc(yt.title || "")}">
+      <label>وصف يوتيوب</label><textarea id="sh-ytd">${esc(yt.description || "")}</textarea>` : ""}
+      <button class="btn primary wide" id="sh-ok" style="margin-top:12px">حفظ</button>`);
+    $("#sh-ok").onclick = async () => {
+      const caption = $("#sh-cap").value.trim();
+      const newYt = $("#sh-ytt") ? { ...yt, title: $("#sh-ytt").value.trim(), description: $("#sh-ytd").value.trim() } : q.yt;
+      closeSheet(); busy = true;
+      try { await editQueue((l) => l.map((x) => x.id === id ? { ...x, caption, yt: newYt, title: newYt?.title || caption.split("\n")[0] } : x), "caption " + id); toast("انحفظ.", "ok"); }
+      catch (e) { toast(e.message, "bad"); }
+      busy = false; render();
+    };
+  } else if (what === "del") {
+    sheet("تحذفه؟", `<p class="muted">${q.from === "queue" ? "ينحذف من طابور الأداة على الكمبيوتر هم." : "ما راح ينتشر."}</p>
+      <div class="row"><button class="btn danger" id="sh-ok">احذف</button><button class="btn" id="sh-no">لا</button></div>`);
+    $("#sh-no").onclick = closeSheet;
+    $("#sh-ok").onclick = async () => {
+      closeSheet(); busy = true;
+      try {
+        // The computer's clip is deleted there by the tool; the phone's own upload just goes.
+        await editQueue((l) => q.from === "queue" ? l.map((x) => x.id === id ? { ...x, deleted: true, at: null } : x)
+          : l.filter((x) => x.id !== id), "delete " + id);
+        if (q.from !== "queue" && q.asset) gh(`/repos/${auth.r}/releases/assets/${q.asset}`, { method: "DELETE" });
+        toast("انحذف.", "ok");
+      } catch (e) { toast(e.message, "bad"); }
+      busy = false; render();
+    };
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) act(b.closest("[data-id]").dataset.id, b.dataset.act);
+});
+
+// ---------------- upload from the phone
+document.querySelectorAll("input[name=up-when]").forEach((r) => r.addEventListener("change", () => {
+  $("#up-at").hidden = document.querySelector("input[name=up-when]:checked").value !== "at";
+  if (!$("#up-at").value) $("#up-at").value = localInput(Date.now() / 1000 + 3600);
+}));
+function readB64(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(",")[1]);
+    fr.onerror = () => rej(new Error("تعذّرت قراءة الفيديو"));
+    fr.readAsDataURL(file);
+  });
+}
+function frame(file) {  // a still for the list, from the first second
+  return new Promise((res) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(file);
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    const done = (x) => { URL.revokeObjectURL(url); res(x); };
+    v.onloadeddata = () => { v.currentTime = Math.min(0.6, (v.duration || 1) / 2); };
+    v.onseeked = () => {
+      const c = document.createElement("canvas"), w = 360;
+      c.width = w; c.height = Math.round(w * v.videoHeight / v.videoWidth) || 640;
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      done({ b64: c.toDataURL("image/jpeg", 0.7).split(",")[1], vertical: v.videoHeight > v.videoWidth });
+    };
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 8000);
+  });
+}
+function uploadBlob(b64, onProgress) {  // the video as a git blob (no history kept)
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${API}/repos/${auth.r}/git/blobs`);
+    x.setRequestHeader("Authorization", "Bearer " + auth.t);
+    x.setRequestHeader("Accept", "application/vnd.github+json");
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => x.status < 300 ? res(JSON.parse(x.responseText).sha) : rej(new Error("GitHub: " + x.status + " " + x.responseText.slice(0, 120)));
+    x.onerror = () => rej(new Error("انقطع الرفع. تأكد من الإنترنت وجرّب مرة ثانية."));
+    x.send(JSON.stringify({ content: b64, encoding: "base64" }));
+  });
+}
+$("#up-go").addEventListener("click", async () => {
+  const file = $("#up-file").files[0];
+  const caption = $("#up-caption").value.trim();
+  const platforms = [$("#up-ig").checked && "instagram", $("#up-yt").checked && "youtube"].filter(Boolean);
+  const mode = document.querySelector("input[name=up-when]:checked").value;
+  if (!file) return toast("اختر فيديو.", "bad");
+  if (file.size > 95 * 1024 * 1024) return toast("الفيديو أكبر من 95 ميغابايت. ارفعه من الكمبيوتر.", "bad");
+  if (!platforms.length) return toast("اختر منصة.", "bad");
+  let at = null;
+  if (mode === "now") at = Date.now() / 1000;
+  if (mode === "at") { at = new Date($("#up-at").value).getTime() / 1000; if (!at) return toast("اختر الموعد.", "bad"); }
+  const btn = $("#up-go"); btn.disabled = true; busy = true;
+  const bar = $("#up-bar"); bar.hidden = false; bar.firstElementChild.style.width = "2%";
+  try {
+    const id = "m" + Date.now();
+    const still = await frame(file);
+    btn.textContent = "يرفع…";
+    const blob = await uploadBlob(await readB64(file), (f) => (bar.firstElementChild.style.width = Math.max(2, f * 92) + "%"));
+    let thumb = null;
+    if (still) {
+      const r = await putFile(`thumbs/${id}.jpg`, still.b64, "thumb " + id);
+      if (r.ok) { thumb = `thumbs/${id}.jpg`; thumbs[id] = "data:image/jpeg;base64," + still.b64; }
+    }
+    const first = caption.split("\n")[0].replace(/#\S+/g, "").trim();
+    const entry = { id, blob, at, platforms, caption, thumb, from: "phone", added: Date.now() / 1000,
+                    title: first || file.name,
+                    yt: { title: (first || file.name).slice(0, 100), description: caption,
+                          tags: (caption.match(/#[^\s#]+/g) || []).map((t) => t.slice(1)),
+                          privacy: "public", vertical: still ? still.vertical : true } };
+    await editQueue((l) => [...l, entry], "phone " + id);
+    bar.firstElementChild.style.width = "100%";
+    toast(mode === "now" ? "انرفع. GitHub بدأ ينشره، يوصل خلال دقايق." : mode === "at" ? "انرفع وانجدول." : "انرفع. تلكاه بـ«بانتظارك».", "ok");
+    $("#up-file").value = ""; $("#up-caption").value = "";
+    show(mode === "now" || mode === "at" ? "sched" : "wait");
+    setTimeout(runStatus, 4000);
+  } catch (e) { toast(e.message, "bad"); }
+  btn.disabled = false; btn.textContent = "رفع"; busy = false; bar.hidden = true; render();
+});
+
+// ---------------- tabs and start
+function show(tab) {
+  for (const t of ["wait", "sched", "done", "up"]) $("#tab-" + t).hidden = t !== tab;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  scrollTo(0, 0);
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
+$("#logout").addEventListener("click", () => {
+  try { localStorage.removeItem("autopost"); } catch (e) {}
+  location.reload();
+});
+
+// A new code opened while the app is already open: start again with it.
+addEventListener("hashchange", () => { if (/k=/.test(location.hash)) location.reload(); });
+readAuth();
+if (!auth) {
+  $("#login").hidden = false;
+} else {
+  $("#app").hidden = false; $("#nav").hidden = false;
+  $("#who").textContent = "مربوط بالمستودع " + auth.r;
+  refresh();
+  setInterval(refresh, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
