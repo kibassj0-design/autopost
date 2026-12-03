@@ -38,8 +38,29 @@ def installed():
         return {}
 
 
+def _latest_git(cfg):
+    """Newest commit id read the way `git ls-remote` does. This is not GitHub's API,
+    so its 60-an-hour limit (429 / 403 "rate limit") does not apply."""
+    r = requests.get(f"https://github.com/{_repo(cfg)}.git/info/refs",
+                     params={"service": "git-upload-pack"}, timeout=20,
+                     headers={"User-Agent": "git/2.40 autopost"})
+    r.raise_for_status()
+    ref = f"refs/heads/{BRANCH}".encode()
+    for line in r.content.split(b"\n"):
+        # pkt-line: 4 hex length digits, then "<sha> <ref>" (the first also has \0 caps)
+        body = line[4:].split(b"\0")[0].strip()
+        parts = body.split(b" ")
+        if len(parts) == 2 and parts[1] == ref and len(parts[0]) == 40:
+            return parts[0].decode()
+    raise RuntimeError(f"branch {BRANCH} not found on GitHub")
+
+
 def latest(cfg):
-    """(commit id, its date) of the newest version on GitHub."""
+    """(commit id, its date or None) of the newest version on GitHub."""
+    try:
+        return _latest_git(cfg), None
+    except Exception as e:  # fall back to the API (rate-limited, but gives the date)
+        log.info("git check failed (%s); trying the GitHub API", e)
     r = requests.get(f"https://api.github.com/repos/{_repo(cfg)}/commits/{BRANCH}",
                      timeout=20, headers={"Accept": "application/vnd.github+json"})
     r.raise_for_status()
